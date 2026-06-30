@@ -3,27 +3,78 @@ Provenance Guard is a backend system that creative sharing social media platform
 
 
 
-# ✅ Features 
+# Rate Limiting 
 
-Content Submission Endpoint: Build an API endpoint that accepts a piece of text-based content (a poem, a short story excerpt, a blog post) for attribution analysis. The endpoint must return a structured response including the attribution result, confidence score, and the transparency label text that would be shown to the user.
+The `/submit` endpoint is limited to **5 requests per minute** and **30 requests per day**, enforced per IP address via Flask-Limiter.
 
+**5/minute** — A writer revising and re-submitting a draft could realistically do this several times in quick succession, so 5/minute gives real users plenty of room. A script flooding the endpoint would trip this limit within seconds of starting. The LLM signal also takes ~1–2 seconds per call, so a human cannot naturally hit this ceiling.
 
-Multi-Signal Detection Pipeline: Your detection pipeline must use at least 2 distinct signals to classify content. Single-signal detection is not acceptable. Your planning.md and README must explain what each signal captures and why you chose them. A strong default pairing would be LLM-based classification and stylometric heuristics. 
-
-
-Confidence Scoring with Uncertainty: Your system must return a confidence score, not just a binary label. The score should reflect genuine uncertainty — a 0.51 confidence should produce a meaningfully different transparency label than a 0.95. Your README must explain how you approached this and how you tested whether your scores are meaningful.
-
-
-Transparency Label: Design and implement the label that would be displayed to a reader on the platform. It must communicate the attribution result in plain language and make the confidence level meaningful to a non-technical reader. Include a typed description of all three label variants (high-confidence AI, high-confidence human, uncertain) in your README — write out the exact text each one displays. You're welcome to include a screenshot or mockup as well, but the written description is what's required.
-
-
-Appeals Workflow: Implement a mechanism for creators to contest a classification. At minimum, an appeal must: capture the creator's reasoning, log the appeal alongside the original decision, and update the content's status to "under review." Automated re-classification is not required.
-
-
-Rate Limiting: Implement rate limiting on your submission endpoint. Your README must document the limits you chose and your reasoning for those specific values.
+**30/day** — Even a prolific user working through multiple drafts across a full day is unlikely to submit more than 10–15 times. 30 is generous enough not to frustrate legitimate users, but low enough to prevent a bad actor from bulk-classifying large content libraries through this endpoint in a single day.
 
 
 Audit Log: Every attribution decision — including confidence score, signals used, and any appeals — must be captured in a structured audit log. Document the log in your README (or via the GET /log output) with at least 3 entries visible.
+
+The audit log is an append-only JSONL file (`audit_log.jsonl`). Every entry is a JSON object on its own line. There are two event types:
+
+**`classified`** — written on every `/submit` call:
+```json
+{
+  "event": "classified",
+  "content_id": "94d987af-1126-49dd-ae01-f65b1118cf1a",
+  "creator_id": "user-1",
+  "timestamp": "2026-06-30T16:28:18.859919+00:00",
+  "attribution": "AI-generated",
+  "signals": { "llm_score": 0.85, "style_score": 0.5 },
+  "confidence": 0.71,
+  "status": "classified"
+}
+```
+
+**`appeal`** — written on every `/appeal` call, linked to the original by `content_id`:
+```json
+{
+  "event": "appeal",
+  "appeal_id": "e1845a76-f7e8-40ed-b848-f096827ccc07",
+  "content_id": "94d987af-1126-49dd-ae01-f65b1118cf1a",
+  "timestamp": "2026-06-30T16:28:55.121820+00:00",
+  "creator_reasoning": "This was written by me.",
+  "notes": null,
+  "original_label": "AI-generated",
+  "status": "under_review"
+}
+```
+
+A third classification entry with a different result:
+```json
+{
+  "event": "classified",
+  "content_id": "b3412cf6-b9b8-46ba-bf8f-ac95fd3290bf",
+  "creator_id": "ratelimit-test",
+  "timestamp": "2026-06-30T16:34:04.119540+00:00",
+  "attribution": "Origin unclear",
+  "signals": { "llm_score": 0.87, "style_score": 0.4333 },
+  "confidence": 0.6953,
+  "status": "classified"
+}
+```
+
+To query the full live log: `GET /log` returns all entries as a JSON array. Whether a classification has an appeal filed can be determined by scanning for an `"event": "appeal"` entry sharing the same `content_id`.
+
+
+## Proof of Rate Limit Output for Graders
+I received the following output when I sent 12 rapid requests. This is more than the 5 per minute limit, which is why only the first five return "200"'s. 
+```200
+200
+200
+200
+200
+429
+429
+429
+429
+429
+429
+429```
 
 
 # End-to-End Text Path
