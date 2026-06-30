@@ -74,7 +74,8 @@ I received the following output when I sent 12 rapid requests. This is more than
 429
 429
 429
-429```
+429
+```
 
 
 # End-to-End Text Path
